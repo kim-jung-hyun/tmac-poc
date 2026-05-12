@@ -1,0 +1,33 @@
+# =============================================================================
+# TMaC Target AI — Python 의존성
+# CPU-only 환경 (i7-1260P / 16GB RAM)
+# =============================================================================
+
+# Web Framework
+fastapi==0.111.0
+uvicorn[standard]==0.30.1
+
+# LangChain — Agent + RAG + Callback
+langchain==0.2.6
+langchain-community==0.2.6
+langchain-ollama==0.1.1
+
+# Vector DB
+chromadb==0.5.3
+
+# PostgreSQL
+psycopg2-binary==2.9.9
+sqlalchemy==2.0.31
+
+# YAML 파싱 (tmac.yaml)
+pyyaml==6.0.1
+
+# HTTP 클라이언트
+httpx==0.27.0
+
+# 환경 변수
+python-dotenv==1.0.1
+
+# 유틸리티
+pydantic==2.7.4
+python-multipart==0.0.9
