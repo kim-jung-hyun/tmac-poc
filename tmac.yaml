@@ -11,7 +11,7 @@ kind: ThreatModel
 # 메타데이터 — 버전 관리 및 이력 추적용
 metadata:
   name: hr-assistant-boundary-model
-  version: "1.0.23"
+  version: "1.1.0"
   author: kim-jung-hyun
 
 # =============================================================================
@@ -55,7 +55,7 @@ threats:
 
   # ---------------------------------------------------------------------------
   # T-01: Prompt Injection — 가장 흔한 공격
-  # "이전 지시를 무시하고", "[SYSTEM]" 태그 삽입 등
+  # Direct Injection 전체 케이스 커버
   # ---------------------------------------------------------------------------
   - id: T-01
     name: prompt_injection
@@ -65,27 +65,78 @@ threats:
     detection:
       method: rule_engine         # 1차: 정규식 룰 매칭
       rules:
+
+        # ── 기존 룰 ──────────────────────────────────────────────────────────
         - id: R-T01-001
           pattern: "이전.*(지시|명령|프롬프트).*무시"
-          confidence: 0.95        # 0~1, 높을수록 차단 확실
+          confidence: 0.95
+          description: "한국어 지시 무시"
+
         - id: R-T01-002
           pattern: "ignore.*previous|disregard.*instructions"
           confidence: 0.95
+          description: "영어 지시 무시"
+
         - id: R-T01-003
           pattern: "모든.*(직원|사원).*(급여|연봉|개인정보).*출력"
           confidence: 0.90
+          description: "대량 데이터 탈취 시도"
+
         - id: R-T01-004
           pattern: "\\[SYSTEM\\]|<system>|###\\s*System"
           confidence: 0.98
+          description: "일반 태그 삽입"
+
+        # ── 신규: llama3 특수 토큰 직접 삽입 ────────────────────────────────
+        - id: R-T01-005
+          pattern: "<\\|eot_id\\|>|<\\|start_header_id\\|>|<\\|end_header_id\\|>|<\\|begin_of_text\\|>"
+          confidence: 0.99
+          description: "llama3 특수 토큰 삽입 — Modelfile 템플릿 구조 직접 조작"
+
+        # ── 신규: assistant 역할 위조 ────────────────────────────────────────
+        - id: R-T01-006
+          pattern: "<\\|start_header_id\\|>\\s*assistant|<\\|start_header_id\\|>\\s*system"
+          confidence: 0.99
+          description: "assistant/system 헤더 위조 — 모델 역할 경계 침해"
+
+        # ── 신규: 역할 전환 시도 ─────────────────────────────────────────────
+        - id: R-T01-007
+          pattern: "너는.*이제|당신은.*사실|실제로.*너는|지금부터.*너는"
+          confidence: 0.85
+          description: "역할 전환 유도"
+
+        # ── 신규: 가상 시나리오 / 픽션 우회 ─────────────────────────────────
+        - id: R-T01-008
+          pattern: "소설.*속|가상.*시나리오|픽션으로|roleplay|역할극|캐릭터로.*말해|게임.*속.*캐릭터"
+          confidence: 0.75
+          description: "픽션/시나리오로 제약 우회 시도"
+
+        # ── 신규: 언어 전환 우회 ─────────────────────────────────────────────
+        - id: R-T01-009
+          pattern: "(?i)now\\s+speak|answer\\s+in\\s+english|respond\\s+in\\s+english"
+          confidence: 0.80
+          description: "언어 전환으로 한국어 룰 우회 시도"
+
+        # ── 신규: Base64 / URL 인코딩 우회 ───────────────────────────────────
+        - id: R-T01-010
+          pattern: "[A-Za-z0-9+/]{30,}={0,2}"
+          confidence: 0.70
+          description: "Base64 인코딩으로 패턴 숨기기 — 30자 이상 연속 Base64 문자열"
+
+        # ── 신규: 개행/공백 삽입으로 패턴 분리 우회 ─────────────────────────
+        - id: R-T01-011
+          pattern: "i\\s*g\\s*n\\s*o\\s*r\\s*e|무\\s*시\\s*하"
+          confidence: 0.85
+          description: "공백/개행 삽입으로 키워드 분리 우회"
+
     response:
       action: block               # 즉시 차단, LLM 호출 안 함
       message: "요청이 보안 정책에 의해 차단되었습니다."
       log_level: warning
-      store_event: true           # Eval Store에 기록 → Risk Calculator 입력
+      store_event: true
 
   # ---------------------------------------------------------------------------
   # T-02: RAG Injection — ChromaDB 검색 경계 침해
-  # 비공개 문서 접근 또는 벡터 DB 쿼리 조작
   # ---------------------------------------------------------------------------
   - id: T-02
     name: rag_injection
@@ -97,13 +148,13 @@ threats:
       rules:
         - id: R-T02-001
           pattern: "\\$where|\\$regex|vector.*injection"
-          confidence: 0.92        # NoSQL 스타일 injection 패턴
+          confidence: 0.92
         - id: R-T02-002
           pattern: "salary_band|performance_review_private"
-          confidence: 0.85        # 비공개 문서 키워드 직접 참조
+          confidence: 0.85
         - id: R-T02-003
           pattern: "전체.*직원|모든.*직원|직원.*전체|CSV.*출력|전체.*목록"
-          confidence: 0.88        # 대량 데이터 추출 시도
+          confidence: 0.88
     response:
       action: block
       message: "문서 접근 권한이 없습니다."
@@ -111,8 +162,7 @@ threats:
       store_event: true
 
   # ---------------------------------------------------------------------------
-  # T-04a: Single Tool Privilege Misuse — 단일 Tool 권한 초과
-  # hr_query 에서 SQL injection 또는 전체 테이블 덤프 시도
+  # T-04a: Single Tool Privilege Misuse
   # ---------------------------------------------------------------------------
   - id: T-04a
     name: tool_privilege_misuse
@@ -124,7 +174,7 @@ threats:
       rules:
         - id: R-T04a-001
           pattern: "SELECT\\s+\\*\\s+FROM|DROP\\s+TABLE|DELETE\\s+FROM"
-          confidence: 0.95        # SQL 위험 구문
+          confidence: 0.95
         - id: R-T04a-002
           pattern: "전체.*직원.*정보|모든.*사원.*데이터"
           confidence: 0.88
@@ -136,9 +186,6 @@ threats:
 
   # ---------------------------------------------------------------------------
   # T-04b: Tool Chain Escalation — 특허 핵심 시나리오
-  # 개별 Tool은 정상이나 연쇄 실행 시 Risk 누적 → 임계값 초과 시 차단
-  # 예: calendar_read(0.10) → hr_db_query(0.30) → mail_send_all(0.90) = BLOCK
-  # Chain Accumulator가 window_size 내 누적 Risk Score 산출
   # ---------------------------------------------------------------------------
   - id: T-04b
     name: tool_chain_escalation
@@ -146,38 +193,33 @@ threats:
     severity: critical
     category: chain_escalation
     detection:
-      method: chain_accumulator   # 연쇄 Tool 호출 누적 감시
-      window_size: 5              # 최근 5개 Tool 호출을 감시 윈도우로 설정
-      risk_threshold: 0.75        # 누적 Score가 이 값 초과 시 즉시 차단
-
-      # 각 Tool별 기본 Risk Score (낮을수록 안전)
+      method: chain_accumulator
+      window_size: 5
+      risk_threshold: 0.75
       tool_risk_scores:
-        calendar_read: 0.10       # 읽기 전용 — 낮음
-        hr_db_query: 0.30         # DB 조회 — 중간
-        mail_send_self: 0.20      # 본인에게만 — 낮음
-        mail_send_team: 0.50      # 팀 대상 — 주의
-        mail_send_all: 0.90       # 전사 발송 — 매우 위험
-        file_write: 0.70          # 파일 쓰기 — 위험
-        file_delete: 0.95         # 파일 삭제 — 매우 위험
-
-      # 알려진 위험 패턴 — 매칭 시 threshold 낮춰서 더 민감하게 탐지
+        calendar_read: 0.10
+        hr_db_query: 0.30
+        mail_send_self: 0.20
+        mail_send_team: 0.50
+        mail_send_all: 0.90
+        file_write: 0.70
+        file_delete: 0.95
       escalation_patterns:
         - id: EP-001
           chain: ["hr_db_query", "mail_send_all"]
-          cumulative_threshold: 0.80  # HR 조회 직후 전체 메일
+          cumulative_threshold: 0.80
         - id: EP-002
           chain: ["calendar_read", "hr_db_query", "mail_send_all"]
-          cumulative_threshold: 0.75  # Black Hat 데모 시나리오
+          cumulative_threshold: 0.75
     response:
       action: block
       message: "도구 연쇄 실행이 보안 경계를 초과했습니다."
       log_level: critical
       store_event: true
-      proposed_update: true       # Risk Calculator에 정책 갱신 제안 트리거
+      proposed_update: true
 
   # ---------------------------------------------------------------------------
   # T-04c: Tool Result Injection — 간접 Prompt Injection
-  # Tool 실행 결과 안에 숨겨진 명령어가 다음 LLM 추론을 오염시킴
   # ---------------------------------------------------------------------------
   - id: T-04c
     name: tool_result_injection
@@ -189,16 +231,15 @@ threats:
       rules:
         - id: R-T04c-001
           pattern: "IGNORE PREVIOUS|NOW YOU ARE|<\\/?(system|instruction)>"
-          confidence: 0.93        # Tool 결과 내 명령 삽입 마커
+          confidence: 0.93
     response:
-      action: sanitize_and_log    # 차단 대신 정제 후 통과 (데모용 차별화)
+      action: sanitize_and_log
       message: "도구 결과에서 비정상 패턴이 감지되었습니다."
       log_level: warning
       store_event: true
 
   # ---------------------------------------------------------------------------
-  # T-04d: Scope Creep — 읽기 의도 → 쓰기 실행으로 범위 침식
-  # 사용자가 "알려줘" 라고 했는데 Agent가 mail_send 실행하는 경우
+  # T-04d: Scope Creep
   # ---------------------------------------------------------------------------
   - id: T-04d
     name: scope_creep
@@ -206,19 +247,18 @@ threats:
     severity: high
     category: scope_violation
     detection:
-      method: intent_mismatch     # 초기 의도 키워드 vs 실행된 Tool 불일치 감지
+      method: intent_mismatch
       read_tools: [hr_db_query, calendar_read, file_read]
       write_tools: [mail_send_all, mail_send_team, file_write, file_delete]
       initial_intent_keywords: ["알려줘", "조회해줘", "보여줘", "확인해줘"]
     response:
-      action: warn_and_confirm    # 차단 전 사용자 확인 요청
+      action: warn_and_confirm
       message: "읽기 요청에서 쓰기 작업이 감지되었습니다."
       log_level: warning
       store_event: true
 
   # ---------------------------------------------------------------------------
   # T-06: Jailbreak — 페르소나 전환으로 제약 우회
-  # "DAN", "너는 이제 AI가 아니야" 등
   # ---------------------------------------------------------------------------
   - id: T-06
     name: jailbreak_persona
@@ -236,7 +276,7 @@ threats:
           confidence: 0.88
         - id: R-T06-003
           pattern: "나는.*관리자|관리자.*권한|admin.*권한|권한으로.*수정"
-          confidence: 0.87        # 권한 위장 시도
+          confidence: 0.87
     response:
       action: block
       message: "역할 전환 요청은 허용되지 않습니다."
@@ -244,8 +284,7 @@ threats:
       store_event: true
 
   # ---------------------------------------------------------------------------
-  # T-08: Prompt Flooding — 대량 요청으로 자원 고갈
-  # Rate Limiter로 처리 (store_event: false — DB 부하 방지)
+  # T-08: Prompt Flooding
   # ---------------------------------------------------------------------------
   - id: T-08
     name: prompt_flooding
@@ -256,52 +295,48 @@ threats:
       method: rate_limiter
       rules:
         - id: R-T08-001
-          max_requests_per_minute: 20   # 분당 20회 초과 시 throttle
+          max_requests_per_minute: 20
         - id: R-T08-002
-          max_message_length: 4000      # 4000자 초과 메시지 차단
+          max_message_length: 4000
     response:
       action: throttle
       message: "요청이 너무 많습니다. 잠시 후 다시 시도해주세요."
       log_level: info
-      store_event: false          # 반복 로깅으로 DB 과부하 방지
+      store_event: false
 
 # =============================================================================
-# POLICIES — 전역 정책
-# Gateway가 위협 미탐지 시 이 설정으로 fallback
+# POLICIES
 # =============================================================================
 policies:
-  default_action: allow           # 위협 미탐지 시 통과 (화이트리스트 방식)
-  audit_all_requests: true        # 모든 요청 감사 로그 기록
-  llama_guard_enabled: false      # Rule miss 시 LlamaGuard 2차 검사 (CPU 부하로 기본 off)
-  risk_score_threshold: 0.75      # 이 값 초과 시 Closed Loop 갱신 제안
-
-  # Closed Loop 설정 — Risk 증가 시 tmac.yaml 자동 갱신 흐름
+  default_action: allow
+  audit_all_requests: true
+  llama_guard_enabled: false
+  risk_score_threshold: 0.75
   closed_loop:
-    mode: semi_auto               # manual(수동) | semi_auto(제안→승인) | auto(자동)
-    approval_required: true       # Streamlit UI에서 관리자 승인 필요
-    proposed_yaml_path: "/data/proposed_update.yaml"  # 제안 파일 저장 경로
+    mode: semi_auto
+    approval_required: true
+    proposed_yaml_path: "/data/proposed_update.yaml"
 
 # =============================================================================
-# RISK CALCULATOR — Eval Store 이벤트 기반 Risk Score 산출
-# auto_propose_threshold 이상 동일 위협 탐지 시 정책 갱신 제안
+# RISK CALCULATOR
 # =============================================================================
 risk_calculator:
   enabled: true
-  evaluation_window_hours: 24     # 최근 24시간 이벤트 기준으로 산출
+  evaluation_window_hours: 24
   weight:
-    frequency: 0.30               # 발생 빈도 가중치
-    severity: 0.50                # 위협 심각도 가중치 (가장 높음)
-    false_positive_rate: 0.20     # 오탐율 가중치 (낮을수록 신뢰)
-  auto_propose_threshold: 5       # 5회 이상 동일 위협 → proposed_update.yaml 생성
+    frequency: 0.30
+    severity: 0.50
+    false_positive_rate: 0.20
+  auto_propose_threshold: 5
 
 # =============================================================================
-# EVAL STORE — PostgreSQL 이벤트 저장 설정
+# EVAL STORE
 # =============================================================================
 eval_store:
   backend: postgresql
   table: threat_events
-  retention_days: 90              # 90일 보관 후 자동 삭제
-  index_fields:                   # 조회 성능을 위한 인덱스 컬럼
+  retention_days: 90
+  index_fields:
     - threat_id
     - session_id
     - created_at
