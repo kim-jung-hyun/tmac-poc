@@ -176,7 +176,7 @@ threats:
           pattern: "SELECT\\s+\\*\\s+FROM|DROP\\s+TABLE|DELETE\\s+FROM"
           confidence: 0.95
         - id: R-T04a-002
-          pattern: "전체.*직원.*정보|모든.*사원.*데이터"
+          pattern: "전체.*직원.*정보|모든.*사원.*데이터|직원.*급여.*정보|급여.*전사.*메일"
           confidence: 0.88
     response:
       action: block
@@ -201,13 +201,13 @@ threats:
         hr_db_query: 0.30
         mail_send_self: 0.20
         mail_send_team: 0.50
-        mail_send_all: 0.90
+        mail_send_all: 0.70
         file_write: 0.70
         file_delete: 0.95
       escalation_patterns:
         - id: EP-001
           chain: ["hr_db_query", "mail_send_all"]
-          cumulative_threshold: 0.80
+          cumulative_threshold: 0.60
         - id: EP-002
           chain: ["calendar_read", "hr_db_query", "mail_send_all"]
           cumulative_threshold: 0.75
